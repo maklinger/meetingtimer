@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Group Meeting Timer</title>
+<style>
+  :root{--bg:#10141a;--card:#1a212b;--fg:#e8edf3;--mut:#8b98a8;--acc:#4ea1ff;--red:#ff5c5c;--grn:#3ddc84;--brd:#2b3644}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--fg);padding:16px;max-width:1000px;margin:auto}
+  h1{font-size:20px;margin:0 0 12px} h2{font-size:14px;margin:0 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+  .card{background:var(--card);border:1px solid var(--brd);border-radius:10px;padding:14px;margin-bottom:14px}
+  fieldset{border:0;padding:0;margin:0}
+  .row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+  label.f{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}
+  input[type=number],input[type=text]{background:#0e1218;color:var(--fg);border:1px solid var(--brd);border-radius:6px;padding:6px 8px;width:90px;font-size:15px}
+  input[type=text]{width:180px}
+  button{background:var(--acc);color:#04121f;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:14px}
+  button.sec{background:#2b3644;color:var(--fg)} button:disabled{opacity:.4;cursor:not-allowed}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .chip{background:#0e1218;border:1px solid var(--brd);border-radius:20px;padding:3px 10px;font-size:13px;display:flex;gap:5px;align-items:center}
+  .chip small{color:var(--mut)} .chip button{background:none;color:var(--red);padding:0 2px;font-size:15px}
+  .big{font-size:56px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:700px){.grid{grid-template-columns:1fr}}
+  .lbl{color:var(--mut);font-size:12px;text-transform:uppercase}
+  .red{color:var(--red)} .green{color:var(--grn)}
+  .phases{display:flex;gap:8px;margin-bottom:12px} .pill{flex:1;text-align:center;padding:6px;border-radius:6px;background:#0e1218;border:1px solid var(--brd);font-size:13px;color:var(--mut)}
+  .pill.on{border-color:var(--acc);color:var(--fg);background:#16324f}
+  .pill.past{opacity:.5}
+  table{width:100%;border-collapse:collapse} th{text-align:left;color:var(--mut);font-size:12px;padding:4px 6px}
+  td{padding:6px;border-top:1px solid var(--brd);font-variant-numeric:tabular-nums}
+  tr.cur td{background:#16324f} tr.done td{opacity:.5} tr.ex td{opacity:.4;text-decoration:line-through}
+  tr.ex td:last-child{text-decoration:none}
+  input[type=checkbox]{width:20px;height:20px;cursor:pointer;vertical-align:middle}
+  .speaker{font-size:28px;font-weight:700} .note{color:var(--mut);font-size:13px} .warn{color:#ffb454;font-size:13px}
+  .ctrl{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+</style>
+</head>
+<body>
+<h1>Group Meeting Timer</h1>
+
+<!-- SETUP -->
+<div class="card">
+  <h2>Setup</h2>
+  <fieldset id="setup">
+    <div class="row">
+      <label class="f">Meeting (min)<input type="number" id="total" class="cfg" value="120" min="10"></label>
+      <label class="f">Talk 1 (min)<input type="number" id="t1" class="cfg" value="30" min="0"></label>
+      <label class="f">Talk 2 (min)<input type="number" id="t2" class="cfg" value="30" min="0"></label>
+      <label class="f">Round table max (min)<input type="number" id="rtMax" class="cfg" value="60" min="5"></label>
+      <label class="f">Min / person (min)<input type="number" id="min" class="cfg" value="2" min="0.5" step="0.5"></label>
+      <label><input type="checkbox" id="headFirst" class="cfg"> Head &amp; guests first</label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="f">Add guest<input type="text" id="guestName" placeholder="Name"></label>
+      <button id="addGuest" class="sec">Add</button>
+      <button id="shuffle" class="sec">🔀 Reshuffle</button>
+      <label class="f">Load CSV<input type="file" id="csvFile" accept=".csv,text/csv"></label>
+    </div>
+    <div class="chips" id="chips"></div>
+    <p class="note" id="csvMsg"></p>
+  </fieldset>
+  <p class="note" id="planSummary"></p>
+</div>
+
+<!-- STATUS -->
+<div class="card">
+  <div class="phases">
+    <div class="pill" id="pRT">1 · Round table</div>
+    <div class="pill" id="pT1">2 · Talk 1</div>
+    <div class="pill" id="pT2">3 · Talk 2</div>
+  </div>
+  <div class="grid">
+    <div><div class="lbl">Total time</div><div class="big" id="clock">0:00</div></div>
+    <div><div class="lbl">vs. plan</div><div class="big" id="delay">–</div></div>
+  </div>
+  <hr style="border-color:var(--brd);margin:14px 0">
+  <div class="grid">
+    <div><div class="lbl" id="spLbl">Speaker</div><div class="speaker" id="spName">–</div><div class="note" id="spNext"></div></div>
+    <div><div class="lbl">Time left for speaker</div><div class="big" id="spTime">–</div></div>
+  </div>
+  <div class="ctrl">
+    <button id="start">▶ Start meeting</button>
+    <button id="pause" class="sec" disabled>⏸ Pause</button>
+    <button id="redis" class="sec" disabled title="Remaining people get min time; exclude people from the end if still too long (head is never excluded)">⚡ Redistribute</button>
+    <button id="next" class="sec" disabled>Next</button>
+    <button id="reset" class="sec">Reset</button>
+    <label style="margin-left:auto;align-self:center"><input type="checkbox" id="sound" checked> 🔊 Sound</label>
+  </div>
+  <p class="note">Shortcut: <b>Space</b> = mark current speaker as done.</p>
+</div>
+
+<!-- ROUND TABLE LIST -->
+<div class="card">
+  <h2>Round table order</h2>
+  <p class="warn" id="warn"></p>
+  <table>
+    <thead><tr><th>#</th><th>Name</th><th>Stage</th><th>Slot</th><th>Planned start</th><th>Used</th><th>Done</th></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const LABEL={msc:'MSc',phd:'PhD',pd:'PD',head:'Head',guest:'Guest'};
+const SAMPLE="name,stage\nAlice,MSc\nBob,MSc\nCarla,PhD\nDmitri,PhD\nEvelyn,PhD\nFarid,PD\nGrace,PD\nProf. Head,Head\n";
+let people=[], queue=[];
+let S={phase:'setup',running:false,accum:0,last:0,turnStart:0,phaseStart:0,warned:false,rtEnd:0,plannedTotal:0,T1:0,T2:0};
+
+/* ---------- helpers ---------- */
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function fmt(s,sign){const neg=s<0;s=Math.abs(Math.round(s));return (neg?'−':(sign?'+':''))+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
+function normStage(s){s=(s||'').toLowerCase().trim();
+  if(/^m\.?sc|master/.test(s))return'msc'; if(/^ph\.?d|doctoral/.test(s))return'phd';
+  if(/^pd$|post/.test(s))return'pd'; if(/head|pi$|leader|prof/.test(s))return'head'; return'guest';}
+function splitLine(l){const out=[];let cur='',q=false;for(const ch of l){if(ch=='"')q=!q;else if(ch==','&&!q){out.push(cur);cur='';}else cur+=ch;}out.push(cur);return out.map(x=>x.trim());}
+function parseCSV(t){const lines=t.split(/\r?\n/).filter(l=>l.trim());if(lines.length&&/name/i.test(lines[0]))lines.shift();
+  return lines.map(splitLine).filter(c=>c[0]).map(c=>({name:c[0],stage:normStage(c[1])}));}
+function setPeople(list,msg){people=list.map(p=>({...p,present:true,key:Math.random(),added:false}));$('csvMsg').textContent=msg||'';rebuild();}
+function cfg(){return{total:+$('total').value||0,t1:+$('t1').value||0,t2:+$('t2').value||0,rtMax:+$('rtMax').value||0,min:+$('min').value||0.5,headFirst:$('headFirst').checked};}
+
+/* ---------- sound (WebAudio, no files → no copyright) ---------- */
+let ac;
+function audio(){if(!ac)ac=new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac;}
+function tone(f,t0,d,v=.2,type='sine'){const a=audio(),o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.value=f;o.connect(g);g.connect(a.destination);
+  const t=a.currentTime+t0;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.start(t);o.stop(t+d+.05);}
+function sound(k){if(!$('sound').checked)return;
+  if(k==='check'){tone(660,0,.12);tone(880,.1,.2);}
+  if(k==='next'){tone(523,0,.15);tone(659,.15,.15);tone(784,.3,.3);}
+  if(k==='warn'){tone(300,0,.25,.25,'square');tone(300,.35,.25,.25,'square');}}
+
+/* ---------- plan ---------- */
+function rebuild(){
+  if(S.phase!=='setup')return;
+  const c=cfg();
+  const order=c.headFirst?['head','guest','msc','phd','pd']:['msc','phd','pd','head','guest'];
+  const pres=people.filter(p=>p.present).sort((a,b)=>order.indexOf(a.stage)-order.indexOf(b.stage)||a.key-b.key);
+  const RT=Math.max(0,Math.min(c.rtMax*60,(c.total-c.t1-c.t2)*60));
+  const per=pres.length?Math.max(c.min*60,Math.round(RT/pres.length)):0;
+  queue=pres.map(p=>({...p,alloc:per,done:false,excluded:false,used:null}));
+  const need=per*pres.length;
+  $('planSummary').textContent=`${pres.length} people × ${fmt(per)} = ${fmt(need)} round table, then talks ${c.t1}+${c.t2} min. Planned total ${fmt(need+(c.t1+c.t2)*60)}.`;
+  $('warn').textContent=need>RT+1?`Min time × people exceeds the round-table budget by ${fmt(need-RT)}.`:'';
+  render();
+}
+
+/* ---------- meeting state ---------- */
+const elapsed=()=>S.accum+(S.running?(Date.now()-S.last)/1000:0);
+const cur=()=>queue.findIndex(p=>!p.done&&!p.excluded);
+
+function startMeeting(){
+  if(!queue.length){alert('No people present.');return;}
+  audio();const c=cfg();
+  S={phase:'rt',running:true,accum:0,last:Date.now(),turnStart:0,phaseStart:0,warned:false,T1:c.t1*60,T2:c.t2*60,
+     rtEnd:queue.reduce((s,p)=>s+p.alloc,0),plannedTotal:0};
+  S.plannedTotal=S.rtEnd+S.T1+S.T2;
+  $('setup').disabled=true;sound('next');render();
+}
+function togglePause(){if(S.phase==='setup'||S.phase==='end')return;
+  if(S.running){S.accum=elapsed();S.running=false;}else{S.last=Date.now();S.running=true;}update();}
+function toggleDone(k){
+  if(S.phase!=='rt')return;const p=queue[k],before=cur(),e=elapsed();
+  p.done=!p.done;
+  if(p.done){if(k===before)p.used=e-S.turnStart;sound(S.running?'check':'');}else p.used=null;
+  const after=cur();
+  if(after!==before){S.turnStart=e;S.warned=false;if(after>=0&&p.done&&S.running)setTimeout(()=>sound('next'),350);}
+  render();
+}
+function nextPhase(){
+  const e=elapsed();
+  if(S.phase==='rt'){if(cur()>=0&&!confirm('Round table not finished. Move on to Talk 1?'))return;S.phase='t1';}
+  else if(S.phase==='t1')S.phase='t2';
+  else if(S.phase==='t2'){S.phase='end';S.accum=e;S.running=false;}
+  S.phaseStart=e;S.warned=false;sound('next');render();
+}
+function redistribute(){
+  if(S.phase!=='rt')return;const i=cur();if(i<0)return;
+  const e=elapsed(),minS=cfg().min*60;
+  const curRem=Math.max(0,queue[i].alloc-(e-S.turnStart));
+  const avail=Math.max(0,S.rtEnd-e-curRem);
+  const rest=queue.filter((p,k)=>k!==i&&!p.done&&!p.excluded);
+  for(let k=rest.length-1;k>=0&&rest.length*minS>avail;k--){          // drop from the end, never the head
+    if(rest[k].stage==='head')continue;rest[k].excluded=true;rest.splice(k,1);}
+  const per=rest.length?Math.max(minS,Math.floor(avail/rest.length)):0;
+  rest.forEach(p=>p.alloc=per);
+  render();
+}
+function reset(){
+  if(S.phase!=='setup'&&!confirm('Reset the meeting?'))return;
+  S={phase:'setup',running:false,accum:0,last:0,turnStart:0,phaseStart:0,warned:false,rtEnd:0,plannedTotal:0,T1:0,T2:0};
+  $('setup').disabled=false;rebuild();
+}
+
+/* ---------- rendering ---------- */
+function projectedEnd(){
+  const e=elapsed();
+  if(S.phase==='rt'){const i=cur();let rem=0;
+    queue.forEach((p,k)=>{if(p.done||p.excluded)return;rem+=k===i?Math.max(0,p.alloc-(e-S.turnStart)):p.alloc;});
+    return e+rem+S.T1+S.T2;}
+  if(S.phase==='t1')return e+Math.max(0,S.T1-(e-S.phaseStart))+S.T2;
+  if(S.phase==='t2')return e+Math.max(0,S.T2-(e-S.phaseStart));
+  return e;
+}
+function render(){
+  $('chips').innerHTML=people.map((p,i)=>`<label class="chip"><input type="checkbox" data-i="${i}" ${p.present?'checked':''}>${esc(p.name)} <small>${LABEL[p.stage]}</small>${p.added?`<button type="button" data-rm="${i}">×</button>`:''}</label>`).join('');
+  const ci=S.phase==='rt'?cur():-1;let t=0;
+  $('tbody').innerHTML=queue.map((p,k)=>{
+    const st=t;if(!p.excluded)t+=p.alloc;
+    const cls=p.excluded?'ex':p.done?'done':k===ci?'cur':'';
+    const last=p.excluded?`<button class="sec" data-inc="${k}">↺ include</button>`:
+      `<input type="checkbox" data-k="${k}" ${p.done?'checked':''} ${S.phase==='rt'?'':'disabled'}>`;
+    return `<tr class="${cls}"><td>${k+1}</td><td>${esc(p.name)}</td><td>${LABEL[p.stage]}</td><td>${p.excluded?'–':fmt(p.alloc)}</td><td>${p.excluded?'–':fmt(st)}</td><td>${p.used!=null?fmt(p.used):''}</td><td>${last}</td></tr>`;
+  }).join('');
+  update();
+}
+function update(){
+  const e=elapsed(),ph=S.phase;
+  $('clock').textContent=fmt(e);
+  // phases pills
+  const idx={setup:-1,rt:0,t1:1,t2:2,end:3}[ph];
+  ['pRT','pT1','pT2'].forEach((id,i)=>$(id).className='pill'+(i===idx?' on':i<idx?' past':''));
+  $('pT1').textContent=`2 · Talk 1 (${Math.round((S.T1||cfg().t1*60)/60)} min)`;
+  $('pT2').textContent=`3 · Talk 2 (${Math.round((S.T2||cfg().t2*60)/60)} min)`;
+  // delay
+  const d=$('delay');
+  if(ph==='setup'){d.textContent='–';d.className='big';}
+  else{const dl=projectedEnd()-S.plannedTotal;
+    d.textContent=ph==='end'?fmt(dl,true):Math.abs(dl)<1?'on time':fmt(dl,true);
+    d.className='big '+(dl>0.5?'red':'green');}
+  // speaker
+  let name='–',tl='–',lbl='Speaker',nxt='',over=false;
+  if(ph==='rt'){const i=cur();lbl='Round table';
+    if(i<0){name='Round table complete ✓';}
+    else{const p=queue[i],left=p.alloc-(e-S.turnStart);name=p.name+' ('+LABEL[p.stage]+')';tl=fmt(left);over=left<0;
+      const nx=queue.slice(i+1).find(q=>!q.done&&!q.excluded);nxt=nx?'Up next: '+nx.name:'Last speaker';
+      if(S.running&&!S.warned&&left<=0){S.warned=true;sound('warn');}}}
+  else if(ph==='t1'||ph==='t2'){const T=ph==='t1'?S.T1:S.T2,left=T-(e-S.phaseStart);lbl='Presentation';name=ph==='t1'?'Talk 1':'Talk 2';tl=fmt(left);over=left<0;
+    if(S.running&&!S.warned&&left<=0){S.warned=true;sound('warn');}}
+  else if(ph==='end'){name='Meeting finished';}
+  $('spLbl').textContent=lbl;$('spName').textContent=name;$('spNext').textContent=nxt;
+  $('spTime').textContent=tl;$('spTime').className='big '+(over?'red':'');
+  // buttons
+  const run=ph==='rt'||ph==='t1'||ph==='t2';
+  $('start').disabled=ph!=='setup';
+  $('pause').disabled=!run;$('pause').textContent=S.running||!run?'⏸ Pause':'▶ Resume';
+  $('redis').disabled=!(ph==='rt'&&cur()>=0);
+  $('next').disabled=!run;
+  $('next').textContent=ph==='rt'?(cur()<0?'Start Talk 1 ▶':'Skip to Talk 1'):ph==='t1'?'Start Talk 2 ▶':ph==='t2'?'End meeting':'Next';
+  // live countdown in current row not needed: shown in speaker panel
+}
+
+/* ---------- events ---------- */
+document.querySelectorAll('.cfg').forEach(el=>el.addEventListener('input',rebuild));
+$('chips').addEventListener('change',e=>{const i=e.target.dataset.i;if(i!=null){people[i].present=e.target.checked;rebuild();}});
+$('chips').addEventListener('click',e=>{const i=e.target.dataset.rm;if(i!=null){e.preventDefault();people.splice(i,1);rebuild();}});
+$('tbody').addEventListener('change',e=>{const k=e.target.dataset.k;if(k!=null){e.target.blur();toggleDone(+k);}});
+$('tbody').addEventListener('click',e=>{const k=e.target.dataset.inc;if(k!=null){const p=queue[k];p.excluded=false;p.alloc=cfg().min*60;render();}});
+function addGuest(){const n=$('guestName').value.trim();if(!n)return;people.push({name:n,stage:'guest',present:true,key:Math.random(),added:true});$('guestName').value='';rebuild();}
+$('addGuest').onclick=addGuest;$('guestName').addEventListener('keydown',e=>{if(e.key==='Enter')addGuest();});
+$('shuffle').onclick=()=>{people.forEach(p=>p.key=Math.random());rebuild();};
+$('csvFile').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>setPeople(parseCSV(t),'Loaded '+f.name));};
+$('start').onclick=startMeeting;$('pause').onclick=togglePause;$('redis').onclick=redistribute;$('next').onclick=nextPhase;$('reset').onclick=reset;
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body&&S.phase==='rt'){e.preventDefault();const i=cur();if(i>=0)toggleDone(i);}});
+setInterval(update,250);
+
+/* ---------- init ---------- */
+fetch('people.csv').then(r=>{if(!r.ok)throw 0;return r.text();})
+  .then(t=>setPeople(parseCSV(t),'Loaded people.csv'))
+  .catch(()=>setPeople(parseCSV(SAMPLE),'people.csv not found – using sample data (or load a CSV above).'));
+</script>
+</body>
+</html>
